@@ -32,6 +32,11 @@ def home():
     return page()
 
 
+@app.get("/favicon.ico")
+def favicon():
+    return ''
+
+
 @app.post("/generate")
 def generate():
     global backend
@@ -62,4 +67,4 @@ def output(filename):
 
 
 if __name__ == "__main__":
-    run(app, host="127.0.0.1", port=8080)
+    run(app, host="127.0.0.1", port=8989)

@@ -9,7 +9,7 @@ New-room-style prototype: upload a room photo, choose an interior style, get an 
 .venv/bin/python app.py
 ```
 
-Open http://127.0.0.1:8080 . The model weights download on **first inference** (multiple gigabytes). For slow Wi-Fi, pre-download with `hf download black-forest-labs/FLUX.2-klein-4B` or point `FluxBackend(checkpoint=...)` at your local checkpoint folder.
+Open http://127.0.0.1:8989 . The model weights download on **first inference** (multiple gigabytes). For slow Wi-Fi, pre-download with `hf download black-forest-labs/FLUX.2-klein-4B` or point `FluxBackend(checkpoint=...)` at your local checkpoint folder.
 
 CLI mode:
 
