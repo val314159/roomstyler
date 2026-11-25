@@ -1,0 +1,8 @@
+# Install a current CUDA-enabled torch build separately if your environment needs one.
+torch
+transformers
+accelerate
+pillow
+bottle
+# FLUX.2 Klein support; use the latest Diffusers source until a suitable PyPI release is installed.
+git+https://github.com/huggingface/diffusers.git
