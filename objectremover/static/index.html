@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ObjectRemover</title>
+<style>
+:root { font-family: system-ui, sans-serif; color: #e9edf4; background: #161b24; }
+* { box-sizing: border-box; }
+body { max-width: 1280px; margin: auto; padding: 24px; }
+h1 { margin: 0 0 6px; font-size: 1.7rem; }
+p { color: #aab7c8; margin: 0 0 20px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 18px 0; }
+button, input[type=file] { font: inherit; }
+button { background: #456bc7; color: white; border: 0; padding: 10px 16px; border-radius: 8px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: wait; }
+button.secondary { background: #343e50; }
+button:focus-visible, input:focus-visible { outline: 2px solid #ffcf7b; outline-offset: 3px; }
+label { display: flex; align-items: center; gap: 8px; }
+.panels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.panel { min-width: 0; background: #222a37; border-radius: 10px; padding: 12px; }
+.panel strong { display: block; margin-bottom: 10px; }
+.workarea { position: relative; line-height: 0; overflow: hidden; }
+canvas { display: block; width: 100%; height: auto; }
+#paint { position: absolute; left: 0; top: 0; touch-action: none; cursor: crosshair; }
+#result { display: block; width: 100%; height: auto; border-radius: 4px; }
+#result[hidden], #placeholder[hidden] { display: none; }
+#placeholder { display: grid; place-items: center; min-height: 220px; color: #8e9aab; }
+#status { min-height: 1.5em; color: #efc77b; }
+#download { display: inline-block; color: #95baff; margin: 8px 0; }
+#download[hidden] { display: none; }
+@media (max-width: 740px) { .panels { grid-template-columns: 1fr; } body { padding: 14px; } }
+</style>
+</head>
+<body>
+<h1>ObjectRemover</h1>
+<p>Choose a photograph. Paint over what you want gone. The surrounding scene stays unchanged.</p>
+<div class="controls">
+  <input id="file" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Choose source image">
+  <label>Brush <input id="brush" type="range" min="8" max="100" value="35"> <output id="brushValue">35</output> px</label>
+  <label><input id="eraser" type="checkbox"> Eraser</label>
+  <button id="undo" class="secondary" type="button" disabled>Undo</button>
+  <button id="clear" class="secondary" type="button" disabled>Clear mask</button>
+  <button id="remove" type="button" disabled>Remove object</button>
+</div>
+<div class="panels">
+  <section class="panel"><strong>Original · Paint a red mask</strong>
+    <div class="workarea">
+      <canvas id="base" width="800" height="450" aria-label="Original photograph"></canvas>
+      <canvas id="paint" width="800" height="450" aria-label="Paint mask over the object"></canvas>
+    </div>
+  </section>
+  <section class="panel"><strong>Result</strong>
+    <div id="placeholder">Your result will appear here</div>
+    <img id="result" alt="Processed photograph with object removed" hidden>
+    <a id="download" hidden download="object-removed.png">Download result</a>
+  </section>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<script>
+const $ = id => document.getElementById(id);
+const file = $('file'), base = $('base'), paint = $('paint');
+const bc = base.getContext('2d'), pc = paint.getContext('2d');
+const brush = $('brush'), eraser = $('eraser');
+const mask = document.createElement('canvas');
+let mc = mask.getContext('2d');
+let strokes = [], active = null, source = null, busy = false;
+const buttons = ['undo', 'clear', 'remove'];
+
+function updateControls() {
+  $('undo').disabled = busy || !strokes.length;
+  $('clear').disabled = busy || !strokes.length;
+  $('remove').disabled = busy || !source || !strokes.some(s => !s.erase);
+  $('brushValue').textContent = brush.value;
+}
+function resetCanvas(width, height) {
+  for (const c of [base, paint, mask]) { c.width = width; c.height = height; }
+  pc.clearRect(0, 0, width, height);
+  mc.fillStyle = 'black'; mc.fillRect(0, 0, width, height);
+  strokes = []; active = null;
+}
+function point(e) {
+  const r = paint.getBoundingClientRect();
+  return { x: (e.clientX-r.left)*paint.width/r.width, y: (e.clientY-r.top)*paint.height/r.height };
+}
+function widthInPixels() {
+  return Number(brush.value) * paint.width / paint.getBoundingClientRect().width;
+}
+function segment(ctx, a, b, width, erase, preview) {
+  ctx.save();
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = preview ? 'rgba(255,60,50,.5)' : erase ? 'black' : 'white';
+  if (preview && erase) ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.restore();
+}
+function drawStroke(stroke) {
+  const pts = stroke.points;
+  for (let i=0; i<pts.length; i++) {
+    const a = pts[Math.max(0,i-1)], b = pts[i];
+    segment(mc, a, b, stroke.width, stroke.erase, false);
+    segment(pc, a, b, stroke.width, stroke.erase, true);
+  }
+}
+function redraw() {
+  pc.clearRect(0,0,paint.width,paint.height);
+  mc.fillStyle = 'black'; mc.fillRect(0,0,mask.width,mask.height);
+  strokes.forEach(drawStroke); updateControls();
+}
+file.addEventListener('change', async () => {
+  if (!file.files.length) return;
+  const objUrl = URL.createObjectURL(file.files[0]);
+  const img = new Image();
+  try {
+    await new Promise((resolve,reject) => { img.onload=resolve; img.onerror=reject; img.src=objUrl; });
+    source = file.files[0]; resetCanvas(img.naturalWidth,img.naturalHeight);
+    bc.drawImage(img,0,0);
+    $('result').hidden = true; $('placeholder').hidden = false; $('download').hidden = true;
+    $('status').textContent='Paint over the object, including its shadow.';
+  } catch { source=null; $('status').textContent='Cannot open image.'; }
+  finally { URL.revokeObjectURL(objUrl); updateControls(); }
+});
+brush.addEventListener('input', updateControls);
+paint.addEventListener('pointerdown', e => {
+  if (!source || busy) return;
+  e.preventDefault(); paint.setPointerCapture(e.pointerId);
+  const p=point(e);
+  active = {erase: eraser.checked, width: widthInPixels(), points:[p]};
+  strokes.push(active); drawStroke({ ...active, points:[p] }); updateControls();
+});
+paint.addEventListener('pointermove', e => {
+  if (!active) return;
+  e.preventDefault();
+  const p=point(e), a=active.points[active.points.length-1];
+  active.points.push(p);
+  segment(mc,a,p,active.width,active.erase,false);
+  segment(pc,a,p,active.width,active.erase,true);
+});
+for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+  paint.addEventListener(event, () => {active=null; updateControls();});
+}
+$('undo').addEventListener('click', () => { strokes.pop(); redraw(); });
+$('clear').addEventListener('click', () => { strokes=[]; redraw(); });
+$('remove').addEventListener('click', async () => {
+  if (!source || busy) return;
+  // Refuse a mask that is entirely black (including strokes later erased).
+  const pixels = mc.getImageData(0,0,mask.width,mask.height).data;
+  let hasMask=false;
+  for (let i=0; i<pixels.length; i+=4) if (pixels[i] > 127) {hasMask=true;break;}
+  if (!hasMask) { $('status').textContent='Nothing is painted. Select an object first.';return; }
+  busy=true; updateControls(); $('status').textContent='Removing object… first run may download model weights.';
+  try {
+    const blob=await new Promise(resolve=>mask.toBlob(resolve,'image/png'));
+    if (!blob) throw Error('Cannot encode mask');
+    const data=new FormData(); data.append('image',source,source.name);data.append('mask',blob,'mask.png');
+    const res=await fetch('/remove',{method:'POST',body:data});
+    const json=await res.json();
+    if (!res.ok) throw Error(json.error || `Server returned ${res.status}`);
+    $('result').src=json.url+'?t='+Date.now(); $('result').hidden=false;
+    $('download').href=json.url; $('download').hidden=false;
+    $('placeholder').hidden=true; $('status').textContent='Done.';
+  } catch(e) { $('status').textContent='Error: '+e.message; }
+  finally { busy=false; updateControls(); }
+});
+// Empty starting canvas.
+bc.fillStyle='#313947';bc.fillRect(0,0,base.width,base.height);
+updateControls();
+</script>
+</body>
+</html>

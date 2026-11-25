@@ -14,17 +14,55 @@ OUTPUTS.mkdir(exist_ok=True)
 backend = None
 
 
-def page(result="", error=""):
-    options = "".join(f'<option value="{s}">{s.title()}</option>' for s in STYLES)
-    result_html = f'<p><img src="/outputs/{result}" style="max-width:100%"></p>' if result else ""
+def page(result="", error="", original="", style="scandinavian"):
+    options = "".join(
+        f'<option value="{s}"{" selected" if s == style else ""}>{s.title()}</option>'
+        for s in STYLES
+    )
+    original_src = f'src="/outputs/{original}"' if original else ""
+    preview_hidden = "" if original else "hidden"
+    result_html = (
+        f'<figure id="result"><figcaption>Generated</figcaption>'
+        f'<img src="/outputs/{result}" alt="Restyled room"></figure>'
+        if result else ""
+    )
     error_html = f'<p style="color:#c33">{error}</p>' if error else ""
     return f"""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>RoomStyler</title><main style="max-width:780px;margin:3rem auto;font:18px system-ui;padding:0 1rem">
+    <title>RoomStyler</title>
+    <style>
+    .comparison {{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 300px),1fr));gap:1rem}}
+    figure {{margin:0}}
+    figure img {{display:block;width:100%;height:auto;margin-top:.5rem}}
+    </style>
+    <main style="max-width:1000px;margin:3rem auto;font:18px system-ui;padding:0 1rem">
     <h1>RoomStyler</h1><p>Upload a room photo, pick a style, generate an edit.</p>
     <form action="/generate" method="post" enctype="multipart/form-data">
-    <p><input type="file" name="image" accept="image/*" required></p>
+    <p><input id="image" type="file" name="image" aria-label="Room photo" accept="image/*" required></p>
     <p><select name="style">{options}</select> <button>Generate</button></p>
-    </form>{error_html}{result_html}</main>"""
+    </form>{error_html}
+    <div class="comparison">
+      <figure id="original" {preview_hidden}><figcaption>Original</figcaption>
+        <img id="preview" {original_src} alt="Original room">
+      </figure>
+      {result_html}
+    </div>
+    </main>
+    <script>
+    const input = document.getElementById("image");
+    const original = document.getElementById("original");
+    const preview = document.getElementById("preview");
+    const result = document.getElementById("result");
+    let previewUrl;
+    input.addEventListener("change", () => {{
+      const file = input.files[0];
+      if (!file) return;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(file);
+      preview.src = previewUrl;
+      original.hidden = false;
+      if (result) result.hidden = true;
+    }});
+    </script>"""
 
 
 @app.get("/")
@@ -54,8 +92,10 @@ def generate():
             backend = FluxBackend()
         result = backend.generate(image, edit_prompt(style))
         name = f"{uuid4().hex}.png"
+        original = f"{uuid4().hex}.png"
         result.save(OUTPUTS / name)
-        return page(result=name)
+        image.save(OUTPUTS / original)
+        return page(result=name, original=original, style=style)
     except (UnidentifiedImageError, ValueError) as exc:
         response.status = 400
         return page(error=str(exc))

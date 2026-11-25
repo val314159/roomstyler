@@ -1,0 +1,4 @@
+bottle>=0.13,<0.14
+Pillow>=10
+numpy>=1.26
+torch>=2.7
