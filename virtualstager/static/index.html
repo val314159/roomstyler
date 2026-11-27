@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VirtualStager</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #0f1115; color: #e8ecf1; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 24px; }
+    h1 { margin: 0 0 8px; }
+    .muted { color: #aab4c2; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 20px; align-items: start; }
+    .panel { background: #171a21; border: 1px solid #273040; border-radius: 14px; padding: 16px; }
+    label { display: block; font-size: 14px; margin: 12px 0 6px; }
+    input[type=file], select, textarea, input[type=number] {
+      width: 100%; box-sizing: border-box; background: #0e1218; color: #e8ecf1;
+      border: 1px solid #334056; border-radius: 10px; padding: 10px;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    button {
+      width: 100%; margin-top: 16px; padding: 12px 16px; border: 0; border-radius: 10px;
+      background: #4f8cff; color: white; font-weight: 700; cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .images { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .imgbox { background: #171a21; border: 1px solid #273040; border-radius: 14px; padding: 12px; }
+    .imgbox h3 { margin: 0 0 8px; font-size: 15px; }
+    .imgbox img { width: 100%; border-radius: 8px; display: block; background: #0b0d12; }
+    .prompt { white-space: pre-wrap; background: #0e1218; border: 1px solid #334056; border-radius: 10px; padding: 12px; font-size: 13px; }
+    .hidden { display: none; }
+    @media (max-width: 900px) {
+      .grid, .images { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>VirtualStager</h1>
+    <div class="muted">One-off FLUX test for empty-room virtual staging.</div>
+
+    <div class="grid" style="margin-top:20px;">
+      <div class="panel">
+        <form id="stageForm">
+          <label>Input room photo</label>
+          <input type="file" name="image" id="image" accept="image/*" required>
+
+          <label>Room type</label>
+          <select name="room_type" id="room_type">
+            <option value="living_room">Living room</option>
+            <option value="bedroom">Bedroom</option>
+            <option value="dining_room">Dining room</option>
+            <option value="home_office">Home office</option>
+          </select>
+
+          <label>Style</label>
+          <select name="style" id="style">
+            <option value="scandinavian">Scandinavian</option>
+            <option value="modern">Modern</option>
+            <option value="farmhouse">Farmhouse</option>
+            <option value="minimalist">Minimalist</option>
+            <option value="coastal">Coastal</option>
+          </select>
+
+          <label>Furnishing level</label>
+          <select name="furnishing" id="furnishing">
+            <option value="minimal">Minimal</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="full">Fully furnished</option>
+          </select>
+
+          <label>Custom notes (optional)</label>
+          <textarea name="custom_notes" id="custom_notes" placeholder="Example: Keep it neutral and upscale. Add a media console and a large plant."></textarea>
+
+          <label>Seed</label>
+          <input type="number" name="seed" id="seed" value="42" step="1">
+
+          <button type="submit" id="submitBtn">Generate staged room</button>
+        </form>
+      </div>
+
+      <div>
+        <div class="images">
+          <div class="imgbox">
+            <h3>Original</h3>
+            <img id="inputPreview" alt="Original preview">
+          </div>
+          <div class="imgbox">
+            <h3>Staged</h3>
+            <img id="outputPreview" alt="Staged preview">
+          </div>
+        </div>
+
+        <div class="panel" id="promptPanel" style="margin-top:16px;">
+          <h3 style="margin-top:0;">Generated prompt</h3>
+          <div id="promptText" class="prompt muted">No run yet.</div>
+        </div>
+
+        <div class="panel hidden" id="errorPanel" style="margin-top:16px; border-color:#7b2d2d;">
+          <strong>Error</strong>
+          <div id="errorText" class="muted" style="margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const form = document.getElementById('stageForm');
+const submitBtn = document.getElementById('submitBtn');
+const inputPreview = document.getElementById('inputPreview');
+const outputPreview = document.getElementById('outputPreview');
+const promptText = document.getElementById('promptText');
+const errorPanel = document.getElementById('errorPanel');
+const errorText = document.getElementById('errorText');
+const imageInput = document.getElementById('image');
+
+imageInput.addEventListener('change', () => {
+  const file = imageInput.files[0];
+  if (!file) return;
+  inputPreview.src = URL.createObjectURL(file);
+});
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  errorPanel.classList.add('hidden');
+  errorText.textContent = '';
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Generating...';
+  outputPreview.removeAttribute('src');
+
+  try {
+    const fd = new FormData(form);
+    const res = await fetch('/stage', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+
+    if (data.input_url) inputPreview.src = data.input_url + '?t=' + Date.now();
+    if (data.output_url) outputPreview.src = data.output_url + '?t=' + Date.now();
+    promptText.textContent = data.prompt || 'No prompt returned.';
+  } catch (err) {
+    errorText.textContent = err.message || String(err);
+    errorPanel.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Generate staged room';
+  }
+});
+</script>
+</body>
+</html>
