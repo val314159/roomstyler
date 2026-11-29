@@ -8,6 +8,12 @@ def process(src, dst, original, options):
 
     prompt = (options.get('prompt') or '').strip() or edit_prompt(
         options.get('style', 'scandinavian'))
+    prompt += (
+        " Preserve all existing furniture positions and room layout."
+        " DO NOT ADD ANY NEW FURNITURE, objects, or decorative accessories."
+        " Keep empty spaces empty."
+        " Change only the style, colors, materials, and finishes of existing elements."
+    )
     seed = options.get('seed')
     seed = 42 if seed in (None, '') else int(seed)
     resolution = int(options.get('resolution') or 1024)
