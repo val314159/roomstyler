@@ -87,15 +87,24 @@ def finish(original: Image.Image, processed: Image.Image) -> tuple[Image.Image, 
     if matched:
         delta = ref_lab[mask] - out_lab[mask]
         shift = np.median(delta, axis=0)
-        # Conservative caps prevent a badly matched reference from destroying
-        # the new image's intentional lighting and furniture colors.
+        # Match neutral surfaces more closely than before. Cap large shifts
+        # to protect against a poor or partly altered reference image.
         shift[0] = np.clip(shift[0] * 0.45, -9, 9)  # exposure
-        shift[1] = np.clip(shift[1] * 0.75, -12, 12)  # green/magenta
-        shift[2] = np.clip(shift[2] * 0.75, -12, 12)  # blue/yellow
+        shift[1] = np.clip(shift[1] * 1.0, -18, 18)  # green/magenta
+        shift[2] = np.clip(shift[2] * 1.1, -22, 22)  # blue/yellow
 
     out_full = np.asarray(processed)
     lab = cv2.cvtColor(out_full, cv2.COLOR_RGB2LAB).astype(np.float32)
-    lab += shift.reshape(1, 1, 3)
+    lab[:, :, 0] += shift[0]
+
+    # Strongly correct bright, near-neutral surfaces (walls/ceilings), but
+    # protect dark shadows and colorful furniture from a blue/purple cast.
+    lightness = lab[:, :, 0]
+    chroma = np.hypot(lab[:, :, 1] - 128, lab[:, :, 2] - 128)
+    shadow_weight = 0.35 + 0.65 * np.clip((lightness - 25) / 100, 0, 1)
+    color_weight = 1 - 0.35 * np.clip((chroma - 15) / 40, 0, 1)
+    weight = shadow_weight * color_weight
+    lab[:, :, 1:3] += weight[:, :, None] * shift[None, None, 1:3]
 
     # Very mild automated tone lift only when the image is unusually flat.
     lo, hi = np.percentile(lab[:, :, 0], [5, 95])
