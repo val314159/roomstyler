@@ -1,0 +1,4 @@
+bottle>=0.13,<0.14
+gevent>=24.11
+gevent-websocket==0.10.1
+Pillow>=10,<13
