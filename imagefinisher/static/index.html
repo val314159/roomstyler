@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ImageFinisher</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; color: #e8edf5; background: #11151b; }
+    main { max-width: 1300px; padding: 28px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 30px; }
+    .sub { color: #9faec1; margin: 0 0 26px; }
+    .layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 22px; align-items: start; }
+    .panel { background: #202938; border-radius: 16px; padding: 18px; }
+    label { display: block; margin: 10px 0 6px; font-size: 15px; }
+    input[type=file] { width: 100%; box-sizing: border-box; padding: 12px 8px; background: #151d2a; border: 1px solid #38485f; border-radius: 10px; }
+    button { width: 100%; margin-top: 22px; padding: 13px; font-size: 16px; color: white; font-weight: 700; background: #4c82f2; border: 0; border-radius: 10px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .hint { margin: 14px 0 0; font-size: 13px; color: #9faec1; line-height: 1.45; }
+    .photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .photo { min-width: 0; }
+    .photo h2 { margin: 2px 0 10px; font-size: 17px; }
+    .photo img { display: block; width: 100%; height: auto; border-radius: 9px; background: #141b26; }
+    .photo .placeholder { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16/10; background: #141b26; border-radius: 9px; color: #708095; }
+    .hidden { display: none !important; }
+    .links { margin-top: 18px; }
+    a { color: #91bdff; }
+    #status { margin: 16px 0 0; font-size: 14px; color: #b6c5d8; }
+    .detail { margin-top: 16px; color: #a8b8cd; font-size: 13px; }
+    @media (max-width: 1040px) { .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 700px) { .photos { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ImageFinisher</h1>
+    <p class="sub">Automatic color and lighting correction, anchored to the untouched original.</p>
+    <div class="layout">
+      <section class="panel">
+        <form id="form">
+          <label for="original">Original photograph</label>
+          <input id="original" name="original" type="file" accept="image/*" required>
+          <label for="processed">Latest processed photograph</label>
+          <input id="processed" name="processed" type="file" accept="image/*" required>
+          <button type="submit" id="button">Auto Finish</button>
+        </form>
+        <p class="hint">No sliders. ImageFinisher matches stable surfaces, applies conservative color and tone correction, and slightly sharpens the result. It never replaces generated furniture or copies pixels from the original.</p>
+        <div id="status" role="status"></div>
+        <div id="details" class="detail"></div>
+        <div id="links" class="links hidden"><a id="download" href="#" download="finished.png">Download finished PNG</a></div>
+      </section>
+      <section class="panel">
+        <div class="photos">
+          <div class="photo"><h2>Original</h2><div id="originalPlaceholder" class="placeholder">Upload</div><img id="originalPreview" class="hidden" alt="Original photo"></div>
+          <div class="photo"><h2>Processed</h2><div id="processedPlaceholder" class="placeholder">Upload</div><img id="processedPreview" class="hidden" alt="Processed photo"></div>
+          <div class="photo"><h2>Finished</h2><div id="finishedPlaceholder" class="placeholder">Auto Finish</div><img id="finishedPreview" class="hidden" alt="Finished photo"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const form = document.querySelector('#form');
+    const button = document.querySelector('#button');
+    const status = document.querySelector('#status');
+    const details = document.querySelector('#details');
+    const links = document.querySelector('#links');
+    const download = document.querySelector('#download');
+    const finishedPreview = document.querySelector('#finishedPreview');
+    const finishedPlaceholder = document.querySelector('#finishedPlaceholder');
+
+    for (const name of ['original', 'processed']) {
+      const input = document.getElementById(name);
+      const preview = document.getElementById(name + 'Preview');
+      const placeholder = document.getElementById(name + 'Placeholder');
+      let previousUrl;
+      input.addEventListener('change', () => {
+        const file = input.files[0];
+        if (!file) return;
+        if (previousUrl) URL.revokeObjectURL(previousUrl);
+        previousUrl = URL.createObjectURL(file);
+        preview.src = previousUrl;
+        preview.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+      });
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      button.textContent = 'Finishing...';
+      status.textContent = 'Processing on CPU...';
+      details.textContent = '';
+      links.classList.add('hidden');
+      try {
+        const res = await fetch('/finish', {method: 'POST', body: new FormData(form)});
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Processing failed');
+        finishedPreview.src = data.finished_url + '?t=' + Date.now();
+        finishedPreview.classList.remove('hidden');
+        finishedPlaceholder.classList.add('hidden');
+        download.href = data.finished_url;
+        links.classList.remove('hidden');
+        status.textContent = 'Done.';
+        const r = data.report;
+        details.textContent = r.reference_match
+          ? `Reference matching used ${r.reference_coverage_pct}% of image pixels. Color shift (LAB a/b): ${r.lab_a_shift}, ${r.lab_b_shift}.`
+          : 'Low-confidence reference match: skipped reference color correction; applied only mild finishing.';
+      } catch (error) {
+        status.textContent = error.message || String(error);
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Auto Finish';
+      }
+    });
+  </script>
+</body>
+</html>
