@@ -32,6 +32,16 @@ def failure(exc):
     return dict(error=str(exc))
 
 
+@app.get('/demo.html')
+def demo():
+    return static_file('demo.html', root=str(ROOT / 'static'))
+
+
+@app.get('/<name>.png')
+def demo_png(name):
+    return static_file(name+'.png', root=str(ROOT / 'static'))
+
+
 @app.get('/')
 def index():
     return static_file('index.html', root=str(ROOT / 'static'))
